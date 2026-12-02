@@ -38,7 +38,7 @@ public struct Matcher {
            case .assignment = working[1] {
             let rhsTokens = Array(working.dropFirst(2))
             var parser = ExpressionParser(tokens: rhsTokens, definitions: definitions)
-            guard let rhs = parser.parseExpression(minPrecedence: 0) else { return nil }
+            guard let rhs = parser.parseCompleteExpression() else { return nil }
             return .assignment(name, rhs)
         }
 
@@ -48,7 +48,7 @@ public struct Matcher {
            case .compoundAssignment(let op) = working[1] {
             let rhsTokens = Array(working.dropFirst(2))
             var parser = ExpressionParser(tokens: rhsTokens, definitions: definitions)
-            guard let rhs = parser.parseExpression(minPrecedence: 0) else { return nil }
+            guard let rhs = parser.parseCompleteExpression() else { return nil }
             return .compoundAssignment(name, op, rhs)
         }
 
@@ -79,9 +79,7 @@ public struct Matcher {
 
         // 9. General expression (arithmetic, literals, functions, etc.)
         var parser = ExpressionParser(tokens: working, definitions: definitions)
-        let expr = parser.parseExpression(minPrecedence: 0)
-        // Make sure we consumed all tokens; if not, something is wrong,
-        // but we still return what we got.
+        let expr = parser.parseCompleteExpression()
         return expr
     }
 
@@ -110,7 +108,7 @@ public struct Matcher {
         guard !prefixTokens.isEmpty else { return nil }
 
         var parser = ExpressionParser(tokens: prefixTokens, definitions: definitions)
-        guard let source = parser.parseExpression(minPrecedence: 0) else { return nil }
+        guard let source = parser.parseCompleteExpression() else { return nil }
         return .conversion(source, target)
     }
 
@@ -130,7 +128,7 @@ public struct Matcher {
            case .identifier(let w3) = tokens[3], w3.lowercased() == "is" {
             let restTokens = Array(tokens.dropFirst(4))
             var parser = ExpressionParser(tokens: restTokens, definitions: definitions)
-            guard let expr = parser.parseExpression(minPrecedence: 0) else { return nil }
+            guard let expr = parser.parseCompleteExpression() else { return nil }
             return .percentOfWhatIs(pct, expr)
         }
 
@@ -307,7 +305,7 @@ public struct Matcher {
 
         let restTokens = Array(tokens.dropFirst(2))
         var parser = ExpressionParser(tokens: restTokens, definitions: definitions)
-        guard let expr = parser.parseExpression(minPrecedence: 0) else { return nil }
+        guard let expr = parser.parseCompleteExpression() else { return nil }
 
         // Literal percentage: 20% of $150
         if case .percentage(let pct) = tokens[0] {
@@ -375,6 +373,8 @@ private struct ExpressionParser {
     private var tokens: [Token]
     private var pos: Int
     private let definitions: DefinitionLoader
+    private var invalidSyntax = false
+    private var hasFunctionCall = false
 
     init(tokens: [Token], definitions: DefinitionLoader) {
         self.tokens = tokens
@@ -405,6 +405,16 @@ private struct ExpressionParser {
         pos >= tokens.count
     }
 
+    /// Function calls and explicit comma syntax must consume the complete input;
+    /// otherwise a partially typed list could misleadingly show a partial total.
+    mutating func parseCompleteExpression() -> Expression? {
+        guard let expression = parseExpression(minPrecedence: 0), !invalidSyntax else { return nil }
+        if hasFunctionCall || tokens.contains(.comma) {
+            guard isAtEnd else { return nil }
+        }
+        return expression
+    }
+
     // MARK: - Precedence Climbing
 
     /// Parse an expression with minimum precedence level.
@@ -420,7 +430,10 @@ private struct ExpressionParser {
         while let (op, prec, rightAssoc) = currentBinaryOp(), prec >= minPrecedence {
             advance() // consume operator token
             let nextMin = rightAssoc ? prec : prec + 1
-            guard let right = parseExpression(minPrecedence: nextMin) else { return left }
+            guard let right = parseExpression(minPrecedence: nextMin) else {
+                invalidSyntax = true
+                return nil
+            }
             left = .arithmetic(left, op, right)
         }
 
@@ -463,6 +476,11 @@ private struct ExpressionParser {
         guard let tok = current else { return nil }
 
         switch tok {
+
+        // Unary plus leaves a numeric expression unchanged.
+        case .op(.add):
+            advance()
+            return parseAtom()
 
         // Unary minus
         case .op(.subtract):
@@ -529,10 +547,11 @@ private struct ExpressionParser {
         case .leftParen:
             advance() // consume '('
             guard let inner = parseExpression(minPrecedence: 0) else { return nil }
-            // consume ')'
-            if case .rightParen = current {
-                advance()
+            guard case .rightParen = current else {
+                invalidSyntax = true
+                return nil
             }
+            advance()
             return inner
 
         // Line reference: @1
@@ -615,22 +634,35 @@ private struct ExpressionParser {
         if case .leftParen = peek(offset: 1) {
             // Check if it's a known function
             if definitions.functions.contains(lower) || definitions.functions.contains(name) {
+                hasFunctionCall = true
                 advance() // consume identifier
                 advance() // consume '('
                 var args: [Expression] = []
+                if case .rightParen = current {
+                    advance()
+                    return .functionCall(name, args)
+                }
                 while true {
+                    guard !isAtEnd, let argument = parseExpression(minPrecedence: 0), !invalidSyntax else {
+                        invalidSyntax = true
+                        return nil
+                    }
+                    args.append(argument)
                     if case .rightParen = current {
                         advance()
-                        break
+                        return .functionCall(name, args)
                     }
-                    if isAtEnd { break }
-                    if let arg = parseExpression(minPrecedence: 0) {
-                        args.append(arg)
+                    guard case .comma = current else {
+                        invalidSyntax = true
+                        return nil
                     }
-                    // Skip commas between arguments (if present)
-                    // Commas aren't currently a token type, but future-proof
+                    advance()
+                    // Empty arguments (including a trailing comma) are incomplete input.
+                    guard current != .rightParen, current != .comma, !isAtEnd else {
+                        invalidSyntax = true
+                        return nil
+                    }
                 }
-                return .functionCall(name, args)
             }
         }
 

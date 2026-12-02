@@ -337,6 +337,12 @@ public struct Tokenizer {
                 continue
             }
 
+            if sc == "," {
+                tokens.append(.comma)
+                idx += 1
+                continue
+            }
+
             // Skip unknown characters
             idx += 1
         }

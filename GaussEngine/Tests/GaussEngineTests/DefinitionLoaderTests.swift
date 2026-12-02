@@ -173,13 +173,14 @@ final class DefinitionLoaderTests: XCTestCase {
             "sin", "cos", "tan", "asin", "acos", "atan",
             "sinh", "cosh", "tanh",
             "sqrt", "cbrt", "root", "log", "ln",
-            "abs", "ceil", "floor", "round", "fact"
+            "abs", "ceil", "floor", "round", "fact",
+            "sum", "mean", "avg", "median", "product", "min", "max", "count"
         ]
         XCTAssertEqual(fns, expected)
     }
 
     func testFunctionsCount() {
-        XCTAssertEqual(loader.functions.count, 19)
+        XCTAssertEqual(loader.functions.count, 27)
     }
 
     // MARK: - Scales

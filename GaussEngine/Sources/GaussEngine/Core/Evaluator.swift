@@ -559,8 +559,37 @@ public struct Evaluator {
 
     /// Evaluate a built-in math function.
     private func evaluateFunction(_ name: String, args: [Value]) -> Value {
-        guard let first = args.first, let x = first.numericValue else { return .undefined }
         let lowerName = name.lowercased()
+        let aggregates: Set<String> = ["sum", "mean", "avg", "median", "product", "min", "max", "count"]
+        if aggregates.contains(lowerName) {
+            // Explicit list functions accept dimensionless numeric values. Reject
+            // undefined or typed values rather than silently dropping an argument
+            // or stripping currency/unit information from the result.
+            var values: [Double] = []
+            for argument in args {
+                guard case .number(let value) = argument, value.isFinite else { return .undefined }
+                values.append(value)
+            }
+            switch lowerName {
+            case "sum": return .number(values.reduce(0, +))
+            case "product": return .number(values.reduce(1, *))
+            case "count": return .number(Double(values.count))
+            case "mean", "avg":
+                guard !values.isEmpty else { return .undefined }
+                return .number(values.reduce(0) { $0 + $1 / Double(values.count) })
+            case "median":
+                guard !values.isEmpty else { return .undefined }
+                let sorted = values.sorted()
+                let middle = sorted.count / 2
+                return .number(sorted.count.isMultiple(of: 2)
+                    ? sorted[middle - 1] / 2 + sorted[middle] / 2
+                    : sorted[middle])
+            case "min": return values.min().map(Value.number) ?? .undefined
+            case "max": return values.max().map(Value.number) ?? .undefined
+            default: return .undefined
+            }
+        }
+        guard let first = args.first, let x = first.numericValue else { return .undefined }
 
         switch lowerName {
         // Trigonometric
