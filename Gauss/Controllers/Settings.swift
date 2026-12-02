@@ -5,7 +5,11 @@ import Foundation
 final class Settings {
     static let shared = Settings()
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     // MARK: - Keys
 
@@ -18,6 +22,7 @@ final class Settings {
         case currencyUpdateInterval
         case appearanceMode
         case showLineNumbers
+        case appVisibility
     }
 
     // MARK: - Properties
@@ -79,6 +84,15 @@ final class Settings {
         set { defaults.set(newValue, forKey: Key.showLineNumbers.rawValue); notify() }
     }
 
+    /// Keep the Dock and Command+Tab available by default, alongside the menu bar.
+    var appVisibility: AppVisibility {
+        get {
+            defaults.string(forKey: Key.appVisibility.rawValue)
+                .flatMap(AppVisibility.init(rawValue:)) ?? .both
+        }
+        set { defaults.set(newValue.rawValue, forKey: Key.appVisibility.rawValue); notify() }
+    }
+
     // MARK: - Notification
 
     static let didChangeNotification = Notification.Name("SettingsDidChange")
@@ -86,4 +100,22 @@ final class Settings {
     private func notify() {
         NotificationCenter.default.post(name: Settings.didChangeNotification, object: nil)
     }
+}
+
+/// At least one entry point remains available in every supported mode.
+enum AppVisibility: String, CaseIterable {
+    case dock
+    case menuBar
+    case both
+
+    var title: String {
+        switch self {
+        case .dock: return "Dock"
+        case .menuBar: return "Menu Bar"
+        case .both: return "Dock and Menu Bar"
+        }
+    }
+
+    var showsDock: Bool { self != .menuBar }
+    var showsMenuBar: Bool { self != .dock }
 }

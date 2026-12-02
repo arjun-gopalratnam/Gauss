@@ -41,7 +41,39 @@ Signed upstream builds (without this fork's changes) are on
   date ranges.
 - **Percentages** — `tax on price`, `discount off total`, `20% of 500`.
 - **Syntax highlighting** with autocomplete and ghost-text suggestions.
+- **Numeric lists** — `sum(1,2,3)`, `mean` / `avg`, `median`, `product`,
+  `min`, `max`, and `count` accept comma-separated values.
+- **Smart numeric paste** — paste `1,234` as `1234`, or space/tab-separated
+  numbers as a parenthesized list ready for an aggregate function.
+- **Dock and menu bar** — choose either location or both in Preferences.
+  Dock visibility enables Command+Tab.
 - **Global hotkey** — **Ctrl+Space** to toggle the calculator from anywhere.
+
+## Working with numeric lists
+
+Paste a row of numbers such as `1,234<TAB>2,345` to insert `(1234,2345)`
+(where `<TAB>` is a tab character). Type a function name before the opening
+parenthesis: `sum(1234,2345)` evaluates to `3579`.
+
+| Function | Example | Result |
+| --- | --- | --- |
+| `sum` | `sum(1,2,3)` | `6` |
+| `mean` / `avg` | `mean(1,2,3)` | `2` |
+| `median` | `median(4,1,3,2)` | `2.5` |
+| `product` | `product(2,3,4)` | `24` |
+| `min` | `min(3,1,2)` | `1` |
+| `max` | `max(3,1,2)` | `3` |
+| `count` | `count(3,1,2)` | `3` |
+
+Commas in function calls always separate arguments: `sum(1,234)` means
+`1 + 234`, not the single number `1234`. Pasting an existing function call
+or parenthesized list preserves its commas. Thousands separators are removed
+from pasted numeric input, not from manually typed calculations. Ordinary
+text and multi-line notebook documents retain their structure.
+
+The existing bare `sum`, `total`, and `average` still aggregate previous
+lines. Empty lists return `0` for `sum()` and `count()`, and `1` for
+`product()`; the other aggregates require at least one value.
 
 ## Changes in this fork
 

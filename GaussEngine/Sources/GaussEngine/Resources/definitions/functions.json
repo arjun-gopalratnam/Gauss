@@ -3,6 +3,7 @@
     "sin", "cos", "tan", "asin", "acos", "atan",
     "sinh", "cosh", "tanh",
     "sqrt", "cbrt", "root", "log", "ln",
-    "abs", "ceil", "floor", "round", "fact"
+    "abs", "ceil", "floor", "round", "fact",
+    "sum", "mean", "avg", "median", "product", "min", "max", "count"
   ]
 }

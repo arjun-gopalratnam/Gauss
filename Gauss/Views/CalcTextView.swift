@@ -91,6 +91,25 @@ final class CalcTextView: NSTextView {
         }
     }
 
+    // MARK: - Paste
+
+    override func paste(_ sender: Any?) {
+        guard let pasted = NSPasteboard.general.string(forType: .string) else {
+            super.paste(sender)
+            return
+        }
+        insertNormalizedPaste(pasted)
+    }
+
+    /// Insert the final clipboard text in one edit so undo restores the whole paste.
+    func insertNormalizedPaste(_ pasted: String) {
+        let replacementRange = selectedRange()
+        let normalized = NumericPasteNormalizer.normalize(pasted, in: string, replacing: replacementRange)
+        breakUndoCoalescing()
+        insertText(normalized, replacementRange: replacementRange)
+        breakUndoCoalescing()
+    }
+
     // MARK: - Ghost Text Logic
 
     private func updateGhostSuggestion() {

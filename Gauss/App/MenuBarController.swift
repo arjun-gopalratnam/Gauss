@@ -113,6 +113,11 @@ final class MenuBarController: NSObject {
         statusItem.menu = menu
     }
 
+    /// Hiding the item retains its menu and current currency status for later reuse.
+    func setVisible(_ visible: Bool) {
+        statusItem.isVisible = visible
+    }
+
     /// Update the currency rate status shown in the dropdown menu.
     func updateCurrencyStatus(_ status: String) {
         if let item = menu.item(withTag: 200) {
