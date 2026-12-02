@@ -12,6 +12,7 @@ final class PreferencesWindowController: NSWindowController {
     private var fontSizePopUp: NSPopUpButton!
     private var dateFormatPopUp: NSPopUpButton!
     private var appearancePopUp: NSPopUpButton!
+    private var appVisibilityPopUp: NSPopUpButton!
     private var alwaysOnTopCheckbox: NSButton!
     private var launchAtLoginCheckbox: NSButton!
     private var showLineNumbersCheckbox: NSButton!
@@ -47,7 +48,7 @@ final class PreferencesWindowController: NSWindowController {
 
     init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 350, height: 450),
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 540),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -143,6 +144,14 @@ final class PreferencesWindowController: NSWindowController {
         // --- Section 2: Behavior ---
         mainStack.addArrangedSubview(makeSectionLabel("Behavior"))
 
+        appVisibilityPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
+        for mode in AppVisibility.allCases {
+            appVisibilityPopUp.addItem(withTitle: mode.title)
+        }
+        appVisibilityPopUp.target = self
+        appVisibilityPopUp.action = #selector(appVisibilityChanged)
+        mainStack.addArrangedSubview(makeRow(label: "Show Gauss in:", control: appVisibilityPopUp, controlWidth: 200))
+
         // Hotkey recorder
         let recorder = KeyboardShortcuts.RecorderCocoa(for: .toggleGauss)
         recorder.translatesAutoresizingMaskIntoConstraints = false
@@ -229,6 +238,10 @@ final class PreferencesWindowController: NSWindowController {
             appearancePopUp.selectItem(at: idx)
         }
 
+        if let idx = AppVisibility.allCases.firstIndex(of: settings.appVisibility) {
+            appVisibilityPopUp.selectItem(at: idx)
+        }
+
         alwaysOnTopCheckbox.state = settings.alwaysOnTop ? .on : .off
         launchAtLoginCheckbox.state = settings.launchAtLogin ? .on : .off
         showLineNumbersCheckbox.state = settings.showLineNumbers ? .on : .off
@@ -258,6 +271,12 @@ final class PreferencesWindowController: NSWindowController {
         let idx = appearancePopUp.indexOfSelectedItem
         guard idx >= 0, idx < appearanceOptions.count else { return }
         Settings.shared.appearanceMode = appearanceOptions[idx].mode
+    }
+
+    @objc private func appVisibilityChanged() {
+        let idx = appVisibilityPopUp.indexOfSelectedItem
+        guard AppVisibility.allCases.indices.contains(idx) else { return }
+        Settings.shared.appVisibility = AppVisibility.allCases[idx]
     }
 
     @objc private func showLineNumbersChanged() {

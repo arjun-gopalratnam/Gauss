@@ -87,16 +87,95 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil
         )
 
+        NSApp.mainMenu = makeApplicationMenu()
+        applyAppVisibility()
+
         // Show the calculator window
         calculatorWindow.showWindow(nil)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            calculatorWindow.showWindow(nil)
-        }
+        showCalculator()
         return true
     }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // Command+Tab should restore the calculator, but should not put it in
+        // front of an already-open Preferences or Help window.
+        guard Settings.shared.appVisibility.showsDock,
+              calculatorWindow != nil,
+              calculatorWindow.window?.isVisible != true,
+              preferencesWindow?.window?.isVisible != true,
+              helpWindow?.window?.isVisible != true else { return }
+        showCalculator()
+    }
+
+    private func showCalculator() {
+        guard calculatorWindow != nil else { return }
+        calculatorWindow.showWindow(nil)
+        calculatorWindow.window?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Application Menu
+
+    /// Dock mode has a regular application menu, so Preferences and Quit remain
+    /// reachable even when the status item is hidden.
+    func makeApplicationMenu() -> NSMenu {
+        let mainMenu = NSMenu()
+        let appMenu = NSMenu(title: "Gauss")
+        let appItem = NSMenuItem()
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        func add(_ title: String, action: Selector, key: String, target: AnyObject?, to menu: NSMenu) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = target
+            menu.addItem(item)
+        }
+
+        add("About Gauss", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), key: "", target: NSApp, to: appMenu)
+        appMenu.addItem(.separator())
+        add("Preferences…", action: #selector(preferencesMenuAction(_:)), key: ",", target: self, to: appMenu)
+        appMenu.addItem(.separator())
+        add("Hide Gauss", action: #selector(NSApplication.hide(_:)), key: "h", target: NSApp, to: appMenu)
+        add("Show All", action: #selector(NSApplication.unhideAllApplications(_:)), key: "", target: NSApp, to: appMenu)
+        appMenu.addItem(.separator())
+        add("Quit Gauss", action: #selector(NSApplication.terminate(_:)), key: "q", target: NSApp, to: appMenu)
+
+        let fileMenu = NSMenu(title: "File")
+        let fileItem = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
+        fileItem.submenu = fileMenu
+        mainMenu.addItem(fileItem)
+        add("New Calculation", action: #selector(newCalculationMenuAction(_:)), key: "n", target: self, to: fileMenu)
+        add("Show Calculator", action: #selector(showCalculatorMenuAction(_:)), key: "", target: self, to: fileMenu)
+        add("Close Window", action: #selector(NSWindow.performClose(_:)), key: "w", target: nil, to: fileMenu)
+
+        let editMenu = NSMenu(title: "Edit")
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+        add("Undo", action: Selector(("undo:")), key: "z", target: nil, to: editMenu)
+        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redo)
+        editMenu.addItem(.separator())
+        add("Cut", action: #selector(NSText.cut(_:)), key: "x", target: nil, to: editMenu)
+        add("Copy", action: #selector(NSText.copy(_:)), key: "c", target: nil, to: editMenu)
+        add("Paste", action: #selector(NSText.paste(_:)), key: "v", target: nil, to: editMenu)
+        add("Select All", action: #selector(NSText.selectAll(_:)), key: "a", target: nil, to: editMenu)
+
+        let helpMenu = NSMenu(title: "Help")
+        let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
+        helpItem.submenu = helpMenu
+        mainMenu.addItem(helpItem)
+        add("Gauss Help", action: #selector(helpMenuAction(_:)), key: "?", target: self, to: helpMenu)
+        return mainMenu
+    }
+
+    @objc private func preferencesMenuAction(_ sender: Any?) { showPreferences() }
+    @objc private func newCalculationMenuAction(_ sender: Any?) { newCalculation() }
+    @objc private func showCalculatorMenuAction(_ sender: Any?) { showCalculator() }
+    @objc private func helpMenuAction(_ sender: Any?) { showHelp() }
 
     // MARK: - Window Management
 
@@ -152,6 +231,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let settings = Settings.shared
 
         applyWindowLevels()
+        applyAppVisibility()
 
         // Update formatter on the engine
         calculatorWindow.applySettings()
@@ -161,6 +241,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Apply appearance mode
         applyAppearance()
+    }
+
+    private func applyAppVisibility() {
+        let visibility = Settings.shared.appVisibility
+        let policy: NSApplication.ActivationPolicy = visibility.showsDock ? .regular : .accessory
+        if NSApp.activationPolicy() != policy {
+            NSApp.setActivationPolicy(policy)
+        }
+        menuBarController.setVisible(visibility.showsMenuBar)
     }
 
     private func applyWindowLevels() {
