@@ -36,6 +36,8 @@ enum HelpContent {
             "sinh  cosh  tanh",
             "sqrt  cbrt  root  log  ln",
             "abs  ceil  floor  round  fact",
+            "sum(1,2,3)  product(2,3,4)",
+            "mean / avg  median  min  max  count",
         ]),
         Section(title: "Convert", lines: [
             "100 USD in EUR",
