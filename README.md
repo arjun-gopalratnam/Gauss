@@ -25,6 +25,9 @@ Signed upstream builds (without this fork's changes) are on
 
 ## Features
 
+- **Multiple windows** — Command+N opens an independent calculator. Open windows,
+  contents, and positions are restored after quitting and reopening. Explicit
+  launches and reopens bring a calculator forward, ready for typing.
 - **Multi-line expressions** — evaluate a whole document at once; each line can
   reference earlier results (`@1 + 2`, `prev`) and variables. Line numbers
   are optional (Preferences → Show Line Numbers).

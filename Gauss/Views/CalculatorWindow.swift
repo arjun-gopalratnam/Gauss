@@ -11,17 +11,18 @@ final class CalculatorWindowController: NSWindowController {
     private var lineNumberView: LineNumberView!
     private var lineResults: [GaussEngine.LineResult] = []
     private let syntaxHighlighter = SyntaxHighlighter()
-    private let documentController = DocumentController()
+    let documentID: UUID
+    var onDocumentChanged: (() -> Void)?
+    var onBecameKey: (() -> Void)?
+    var onNewWindow: (() -> Void)?
+    var onShouldClose: (() -> Bool)?
     private var isEvaluating = false
 
-    // MARK: - Position Persistence Keys
-    private static let frameKey = "GaussWindowFrame"
-
-    init(engine: GaussEngine) {
+    init(engine: GaussEngine, document: SavedCalculatorWindow = SavedCalculatorWindow()) {
         self.engine = engine
-
-        // Create the window
-        let contentRect = CalculatorWindowController.restoredFrame()
+        self.documentID = document.id
+        let savedFrame = document.frame.map(NSRectFromString)
+        let contentRect = savedFrame.flatMap { $0.width >= 320 && $0.height >= 200 ? $0 : nil }
             ?? NSRect(x: 0, y: 0, width: 480, height: 400)
 
         let styleMask: NSWindow.StyleMask = [.titled, .closable, .resizable, .miniaturizable]
@@ -34,10 +35,11 @@ final class CalculatorWindowController: NSWindowController {
         window.title = "Gauss"
         window.minSize = NSSize(width: 320, height: 200)
         window.isReleasedWhenClosed = false
-        window.setFrameAutosaveName("GaussMainWindow")
 
-        // Center if there's no saved frame
-        if CalculatorWindowController.restoredFrame() == nil {
+        // Saved geometry is a window frame, not a content rect (which excludes the title bar).
+        if document.frame != nil && NSScreen.screens.contains(where: { $0.visibleFrame.intersects(contentRect) }) {
+            window.setFrame(contentRect, display: false)
+        } else {
             window.center()
         }
 
@@ -46,7 +48,8 @@ final class CalculatorWindowController: NSWindowController {
         window.delegate = self
         setupContentView()
         setupTitlebarAccessory()
-        loadSavedDocument()
+        calcTextView.string = document.text
+        applySettings()
 
         // Observe settings changes directly
         NotificationCenter.default.addObserver(
@@ -62,13 +65,6 @@ final class CalculatorWindowController: NSWindowController {
     }
 
     // MARK: - Document Persistence
-
-    private func loadSavedDocument() {
-        let saved = documentController.loadCurrent()
-        guard !saved.isEmpty else { return }
-        calcTextView.string = saved
-        handleTextChanged(saved)
-    }
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
@@ -87,17 +83,27 @@ final class CalculatorWindowController: NSWindowController {
         fatalError("init(coder:) has not been implemented")
     }
 
-    // MARK: - Frame Persistence
+    var documentText: String { calcTextView.string }
+    var evaluatedResults: [GaussEngine.LineResult] { lineResults }
 
-    private static func restoredFrame() -> NSRect? {
-        let str = UserDefaults.standard.string(forKey: frameKey)
-        return str.flatMap { NSRectFromString($0) != .zero ? NSRectFromString($0) : nil }
+    var savedState: SavedCalculatorWindow {
+        SavedCalculatorWindow(id: documentID, text: documentText,
+                              frame: window.map { NSStringFromRect($0.frame) },
+                              isMiniaturized: window?.isMiniaturized ?? false)
     }
 
-    private func saveFrame() {
-        if let frame = window?.frame {
-            UserDefaults.standard.set(NSStringFromRect(frame), forKey: CalculatorWindowController.frameKey)
-        }
+    func focusEditor() {
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        window?.makeFirstResponder(calcTextView)
+    }
+
+    func newWindow() { onNewWindow?() }
+
+    func updateCurrencyRates(_ rates: [String: Double]) {
+        engine.currencyConverter.updateRates(rates)
+        handleTextChanged(documentText)
     }
 
     // MARK: - Content View Setup
@@ -235,7 +241,7 @@ final class CalculatorWindowController: NSWindowController {
         newButton.font = NSFont.systemFont(ofSize: 16, weight: .medium)
         newButton.isBordered = false
         newButton.contentTintColor = .secondaryLabelColor
-        newButton.toolTip = "New Session (⌘N)"
+        newButton.toolTip = "New Window (⌘N)"
 
         let menuButton = NSButton(title: "≡", target: self, action: #selector(menuButtonClicked(_:)))
         menuButton.bezelStyle = .recessed
@@ -258,7 +264,7 @@ final class CalculatorWindowController: NSWindowController {
     }
 
     @objc private func newSessionClicked() {
-        clearDocument()
+        newWindow()
     }
 
     @objc private func menuButtonClicked(_ sender: NSButton) {
@@ -329,7 +335,7 @@ final class CalculatorWindowController: NSWindowController {
         isEvaluating = true
         defer { isEvaluating = false }
 
-        documentController.scheduleSave(content: text)
+        onDocumentChanged?()
         lineResults = engine.evaluateDocument(text)
         resultView.update(with: lineResults, textView: calcTextView)
         lineNumberView.update(textView: calcTextView)
@@ -376,14 +382,6 @@ final class CalculatorWindowController: NSWindowController {
 
     func decreaseFontSize() {
         Settings.shared.fontSize -= 1
-    }
-
-    func clearDocument() {
-        _ = documentController.archiveAndClear()
-        calcTextView.string = ""
-        lineResults = []
-        resultView.update(with: [], textView: calcTextView)
-        lineNumberView.update(textView: calcTextView)
     }
 
     /// Copy the result of the current line to the clipboard.
@@ -437,25 +435,20 @@ final class CalculatorWindowController: NSWindowController {
 // MARK: - NSWindowDelegate
 
 extension CalculatorWindowController: NSWindowDelegate {
-    func windowWillClose(_ notification: Notification) {
-        // Hide instead of close (menu bar app behavior)
-        window?.orderOut(nil)
-    }
+    func windowDidBecomeKey(_ notification: Notification) { onBecameKey?() }
 
-    func windowDidMove(_ notification: Notification) {
-        saveFrame()
-    }
+    func windowDidMove(_ notification: Notification) { onDocumentChanged?() }
 
     func windowDidResize(_ notification: Notification) {
-        saveFrame()
+        onDocumentChanged?()
         refreshLineLayout()
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        // Hide the window instead of closing
-        sender.orderOut(nil)
-        return false
-    }
+    func windowDidMiniaturize(_ notification: Notification) { onDocumentChanged?() }
+    func windowDidDeminiaturize(_ notification: Notification) { onDocumentChanged?() }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { onShouldClose?() ?? true }
+
 }
 
 // MARK: - EditorSplitView (utility)
