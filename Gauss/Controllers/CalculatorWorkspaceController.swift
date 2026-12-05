@@ -7,6 +7,7 @@ final class CalculatorWorkspaceController {
     private(set) var activeWindowID: UUID?
     private let store: WorkspaceStore
     private let makeEngine: () throws -> GaussEngine
+    private var nextWindowNumber = 1
     private var restoring = false
     private var terminating = false
     var onError: ((Error) -> Void)?
@@ -77,6 +78,8 @@ final class CalculatorWorkspaceController {
 
     private func addWindow(_ document: SavedCalculatorWindow) throws -> CalculatorWindowController {
         let controller = CalculatorWindowController(engine: try makeEngine(), document: document)
+        controller.window?.title = "Gauss \(nextWindowNumber)"
+        nextWindowNumber += 1
         controller.onDocumentChanged = { [weak self] in self?.scheduleSave() }
         controller.onBecameKey = { [weak self, weak controller] in
             guard let self, let controller, !self.restoring else { return }

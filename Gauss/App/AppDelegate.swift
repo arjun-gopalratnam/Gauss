@@ -42,6 +42,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Create the menu bar controller FIRST (so it shows even if window setup fails)
         menuBarController = MenuBarController()
+        NSApp.mainMenu = makeApplicationMenu()
         debugLog("MenuBarController created")
 
         workspace = CalculatorWorkspaceController(store: WorkspaceStore()) {
@@ -105,7 +106,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil
         )
 
-        NSApp.mainMenu = makeApplicationMenu()
         applyAppVisibility()
 
         // Defer foreground activation until launch and the visibility policy are ready.
@@ -198,6 +198,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         add("Copy", action: #selector(NSText.copy(_:)), key: "c", target: nil, to: editMenu)
         add("Paste", action: #selector(NSText.paste(_:)), key: "v", target: nil, to: editMenu)
         add("Select All", action: #selector(NSText.selectAll(_:)), key: "a", target: nil, to: editMenu)
+
+        let windowMenu = NSMenu(title: "Window")
+        let windowItem = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
+        windowItem.submenu = windowMenu
+        mainMenu.addItem(windowItem)
+        add("Minimize", action: #selector(NSWindow.performMiniaturize(_:)), key: "m", target: nil, to: windowMenu)
+        add("Zoom", action: #selector(NSWindow.performZoom(_:)), key: "", target: nil, to: windowMenu)
+        windowMenu.addItem(.separator())
+        add("Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), key: "", target: NSApp, to: windowMenu)
+        NSApp.windowsMenu = windowMenu
 
         let helpMenu = NSMenu(title: "Help")
         let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")

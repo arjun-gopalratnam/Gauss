@@ -110,6 +110,16 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertNotEqual(workspace.activeCalculator?.documentID, original.documentID)
     }
 
+    func testWindowMenuSupportsSwitchingAndMinimizing() {
+        let delegate = AppDelegate()
+        let menu = delegate.makeApplicationMenu()
+        let windowMenu = menu.items.first(where: { $0.title == "Window" })?.submenu
+        XCTAssertNotNil(windowMenu)
+        XCTAssertTrue(windowMenu === NSApp.windowsMenu)
+        XCTAssertEqual(windowMenu?.items.first(where: { $0.keyEquivalent == "m" })?.action,
+                       #selector(NSWindow.performMiniaturize(_:)))
+    }
+
     func testLegacyNotebookMigrationRetainsOriginalData() throws {
         let legacy = directory.appendingPathComponent("current.gauss")
         try "salary = 42\nsalary * 2".write(to: legacy, atomically: true, encoding: .utf8)
