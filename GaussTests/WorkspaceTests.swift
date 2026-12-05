@@ -110,6 +110,19 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertNotEqual(workspace.activeCalculator?.documentID, original.documentID)
     }
 
+    func testCurrencyUpdatesReachEveryIndependentWindow() throws {
+        let workspace = makeWorkspace()
+        try workspace.restore()
+        try workspace.present()
+        let first = try XCTUnwrap(workspace.activeCalculator)
+        try editor(first).insertText("100 USD in EUR", replacementRange: NSRange(location: 0, length: 0))
+        let second = try workspace.newWindow()
+        try editor(second).insertText("10 USD in EUR", replacementRange: NSRange(location: 0, length: 0))
+        workspace.updateCurrencyRates(["USD": 1, "EUR": 2])
+        XCTAssertEqual(first.evaluatedResults.last?.value, .currency(200, "EUR"))
+        XCTAssertEqual(second.evaluatedResults.last?.value, .currency(20, "EUR"))
+    }
+
     func testWindowMenuSupportsSwitchingAndMinimizing() {
         let delegate = AppDelegate()
         let menu = delegate.makeApplicationMenu()

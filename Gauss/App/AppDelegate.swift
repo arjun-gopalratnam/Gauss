@@ -63,6 +63,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Create the currency updater and hook it up to the menu bar
         currencyUpdater = CurrencyUpdater(currencyConverter: engine.currencyConverter)
+        workspace.updateCurrencyRates(engine.currencyConverter.rates) // Include cached offline rates before showing windows.
         currencyUpdater.onRatesUpdated = { [weak self] statusText in
             self?.menuBarController.updateCurrencyStatus(statusText)
             self?.workspace.updateCurrencyRates(engine.currencyConverter.rates)
