@@ -449,7 +449,7 @@ final class CalcTextView: NSTextView {
         // Cmd+N: new calculation
         if event.modifierFlags.contains(.command),
            event.charactersIgnoringModifiers == "n" {
-            wc?.clearDocument()
+            wc?.newWindow()
             return true
         }
 

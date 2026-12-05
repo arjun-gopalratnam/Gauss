@@ -10,12 +10,17 @@ extension KeyboardShortcuts.Name {
 class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var menuBarController: MenuBarController!
-    private var calculatorWindow: CalculatorWindowController!
+    private var workspace: CalculatorWorkspaceController!
+    private var workspaceReady = false
     private var currencyUpdater: CurrencyUpdater!
     private var preferencesWindow: PreferencesWindowController?
     private var helpWindow: HelpWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Hosted unit tests create isolated workspaces; never migrate or save the user's notebook.
+        let environment = ProcessInfo.processInfo.environment
+        if environment["XCTestConfigurationFilePath"] != nil || environment["XCTestBundlePath"] != nil
+            || NSClassFromString("XCTestCase") != nil { return }
         debugLog("applicationDidFinishLaunching START")
 
         // Initialize the engine
@@ -37,16 +42,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Create the menu bar controller FIRST (so it shows even if window setup fails)
         menuBarController = MenuBarController()
+        NSApp.mainMenu = makeApplicationMenu()
         debugLog("MenuBarController created")
 
-        // Create the calculator window controller
-        calculatorWindow = CalculatorWindowController(engine: engine)
-        debugLog("CalculatorWindowController created")
+        workspace = CalculatorWorkspaceController(store: WorkspaceStore()) {
+            let calculatorEngine = try GaussEngine()
+            calculatorEngine.currencyConverter.updateRates(engine.currencyConverter.rates)
+            return calculatorEngine
+        }
+        workspace.onError = { [weak self] error in self?.showWorkspaceError(error) }
+        do {
+            try workspace.restore(legacyFrame: UserDefaults.standard.string(forKey: "GaussWindowFrame"))
+        } catch {
+            showWorkspaceError(error)
+            NSApp.terminate(nil)
+            return
+        }
+
+        workspaceReady = true
 
         // Create the currency updater and hook it up to the menu bar
         currencyUpdater = CurrencyUpdater(currencyConverter: engine.currencyConverter)
+        workspace.updateCurrencyRates(engine.currencyConverter.rates) // Include cached offline rates before showing windows.
         currencyUpdater.onRatesUpdated = { [weak self] statusText in
             self?.menuBarController.updateCurrencyStatus(statusText)
+            self?.workspace.updateCurrencyRates(engine.currencyConverter.rates)
         }
         debugLog("CurrencyUpdater created")
 
@@ -60,7 +80,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showPreferences()
         }
         menuBarController.isWindowVisible = { [weak self] in
-            self?.calculatorWindow.window?.isVisible ?? false
+            self?.workspace.hasVisibleCalculator ?? false
         }
 
         // Register global hotkey
@@ -87,11 +107,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil
         )
 
-        NSApp.mainMenu = makeApplicationMenu()
         applyAppVisibility()
 
-        // Show the calculator window
-        calculatorWindow.showWindow(nil)
+        // Defer foreground activation until launch and the visibility policy are ready.
+        DispatchQueue.main.async { [weak self] in self?.showCalculator() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -100,20 +119,37 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        // Command+Tab should restore the calculator, but should not put it in
-        // front of an already-open Preferences or Help window.
-        guard Settings.shared.appVisibility.showsDock,
-              calculatorWindow != nil,
-              calculatorWindow.window?.isVisible != true,
+        guard workspaceReady, Settings.shared.appVisibility.showsDock,
+              !workspace.hasVisibleCalculator,
               preferencesWindow?.window?.isVisible != true,
               helpWindow?.window?.isVisible != true else { return }
-        showCalculator()
+        do { try workspace.present(activate: false) }
+        catch { showWorkspaceError(error) }
     }
 
     private func showCalculator() {
-        guard calculatorWindow != nil else { return }
-        calculatorWindow.showWindow(nil)
-        calculatorWindow.window?.makeKeyAndOrderFront(nil)
+        guard workspaceReady else { return }
+        do { try workspace.present() }
+        catch { showWorkspaceError(error) }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard workspaceReady else { return .terminateNow }
+        do {
+            try workspace.prepareToQuit()
+            return .terminateNow
+        } catch {
+            showWorkspaceError(error)
+            return .terminateCancel
+        }
+    }
+
+    private func showWorkspaceError(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = "Unable to save or restore Gauss windows"
+        alert.informativeText = error.localizedDescription
+        alert.alertStyle = .warning
+        alert.runModal()
     }
 
     // MARK: - Application Menu
@@ -164,6 +200,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         add("Paste", action: #selector(NSText.paste(_:)), key: "v", target: nil, to: editMenu)
         add("Select All", action: #selector(NSText.selectAll(_:)), key: "a", target: nil, to: editMenu)
 
+        let windowMenu = NSMenu(title: "Window")
+        let windowItem = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
+        windowItem.submenu = windowMenu
+        mainMenu.addItem(windowItem)
+        add("Minimize", action: #selector(NSWindow.performMiniaturize(_:)), key: "m", target: nil, to: windowMenu)
+        add("Zoom", action: #selector(NSWindow.performZoom(_:)), key: "", target: nil, to: windowMenu)
+        windowMenu.addItem(.separator())
+        add("Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), key: "", target: NSApp, to: windowMenu)
+        NSApp.windowsMenu = windowMenu
+
         let helpMenu = NSMenu(title: "Help")
         let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
         helpItem.submenu = helpMenu
@@ -180,25 +226,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Window Management
 
     func toggleWindow() {
-        guard let window = calculatorWindow.window else { return }
-        switch WindowTogglePolicy.action(
-            isVisible: window.isVisible,
-            isKey: window.isKeyWindow,
-            isAppActive: NSApp.isActive
-        ) {
-        case .hide:
-            window.orderOut(nil)
-        case .show:
-            calculatorWindow.showWindow(nil)
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+        guard let controller = workspace.activeCalculator, let window = controller.window else {
+            showCalculator()
+            return
+        }
+        switch WindowTogglePolicy.action(isVisible: window.isVisible && !window.isMiniaturized,
+                                         isKey: window.isKeyWindow, isAppActive: NSApp.isActive) {
+        case .hide: workspace.hideAll()
+        case .show: showCalculator()
         }
     }
 
     private func newCalculation() {
-        calculatorWindow.clearDocument()
-        calculatorWindow.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        do { _ = try workspace.newWindow(); NSApp.activate(ignoringOtherApps: true) }
+        catch { showWorkspaceError(error) }
     }
 
     // MARK: - Preferences
@@ -234,7 +275,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         applyAppVisibility()
 
         // Update formatter on the engine
-        calculatorWindow.applySettings()
+        workspace.applySettings()
 
         // Update currency update interval
         currencyUpdater.updateInterval = settings.currencyUpdateInterval
@@ -254,7 +295,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyWindowLevels() {
         let alwaysOnTop = Settings.shared.alwaysOnTop
-        calculatorWindow.window?.level = WindowLevelPolicy.calculator(alwaysOnTop: alwaysOnTop)
+        workspace.calculators.forEach { $0.window?.level = WindowLevelPolicy.calculator(alwaysOnTop: alwaysOnTop) }
         preferencesWindow?.window?.level = WindowLevelPolicy.preferences(alwaysOnTop: alwaysOnTop)
         helpWindow?.window?.level = WindowLevelPolicy.help(alwaysOnTop: alwaysOnTop)
     }
