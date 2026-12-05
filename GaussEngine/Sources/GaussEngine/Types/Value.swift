@@ -9,7 +9,7 @@ public enum Value: Equatable {
     case duration(Double, String)           // amount, time unit
     case color(ColorValue)
     case string(String)                     // for base64 results etc.
-    case percentage(Double)
+    case percentage(Double)               // Stored as percentage points for display (10 means 10%).
     case dateDifference(Int, Int, Int)     // months, weeks, days
     case undefined
     case infinity(Bool)                     // isNegative
@@ -17,7 +17,7 @@ public enum Value: Equatable {
 }
 
 public extension Value {
-    /// Extracts the underlying Double for numeric variants.
+    /// Extracts the numeric magnitude; percentages are fractions (10% is 0.1).
     /// Returns nil for date, color, string, undefined, infinity, and circular.
     var numericValue: Double? {
         switch self {
@@ -28,7 +28,7 @@ public extension Value {
         case .unit(let v, _, _):
             return v
         case .percentage(let v):
-            return v
+            return v / 100.0
         case .duration(let v, _):
             return v
         case .date, .dateDifference, .color, .string, .undefined, .infinity, .circular:

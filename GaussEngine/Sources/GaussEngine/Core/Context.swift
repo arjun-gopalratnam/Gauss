@@ -53,9 +53,9 @@ public final class Context {
             case .unit(let v, _, _):
                 numericSum += v
                 hasNumeric = true
-            case .percentage:
-                // Percentages are not summable amounts — skip them
-                break
+            case .percentage(let points):
+                numericSum += points / 100.0
+                hasNumeric = true
             default:
                 break
             }
@@ -103,7 +103,7 @@ public final class Context {
                 values.append(v)
                 allSameCurrency = false
             case .percentage(let v):
-                values.append(v)
+                values.append(v / 100.0)
                 allSameCurrency = false
             default:
                 break

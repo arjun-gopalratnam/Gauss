@@ -146,7 +146,7 @@ final class ValueTests: XCTestCase {
     }
 
     func testPercentageNumericValue() {
-        XCTAssertEqual(Value.percentage(15.0).numericValue, 15.0)
+        XCTAssertEqual(Value.percentage(15.0).numericValue, 0.15)
     }
 
     func testDurationNumericValue() {

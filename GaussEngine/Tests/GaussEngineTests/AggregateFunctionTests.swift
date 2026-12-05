@@ -64,7 +64,7 @@ final class AggregateFunctionTests: XCTestCase {
 
     func testInvalidArgumentsAreNotSilentlyDropped() {
         for function in ["sum", "mean", "avg", "median", "product", "min", "max", "count"] {
-            for args in ["1,missing,3", "1,$2", "1,2km", "1,20%", "1,1/0"] {
+            for args in ["1,missing,3", "1,$2", "1,2km", "1,1/0"] {
                 XCTAssertEqual(engine.evaluateLine("\(function)(\(args))").value, .undefined, "\(function)(\(args))")
             }
         }
