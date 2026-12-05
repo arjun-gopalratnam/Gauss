@@ -52,6 +52,17 @@ Signed upstream builds (without this fork's changes) are on
   Dock visibility enables Command+Tab.
 - **Global hotkey** — **Ctrl+Space** to toggle the calculator from anywhere.
 
+## Percentage arithmetic
+
+A percentage has its fractional numeric value: `10% / 1` is `0.1`,
+`1 / 10%` is `10`, and `10% * 10%` is `0.01`. Variables, line references,
+and numeric aggregates use that same value. A standalone `10%` still displays
+as a percentage.
+
+Ordinary addition follows the same rule: `100 + 10%` is `100.1`.
+For a relative increase or discount, use explicit phrases: `10% on 100`
+is `110`, and `10% off 100` is `90`.
+
 ## Working with numeric lists
 
 Paste a row of numbers such as `1,234<TAB>2,345` to insert `(1234,2345)`

@@ -152,31 +152,26 @@ public struct Evaluator {
                   case .date(let dateB) = bVal else { return .undefined }
             return computeUnitBetween(unitName: unitName, from: dateA, to: dateB)
 
-        // Dynamic percentage: variable-based (e.g., "tax on price" where tax = 8.5%)
+        // Explicit percentage phrases retain their relative meaning. Percentage
+        // variables already carry a fractional magnitude; plain numbers here are points.
         case .dynamicPercentOf(let pctExpr, let baseExpr):
-            let pctVal = evaluate(pctExpr, context: context)
-            let baseVal = evaluate(baseExpr, context: context)
-            guard let pct = pctVal.numericValue, let base = baseVal.numericValue else { return .undefined }
-            return preserveType(base * pct / 100.0, from: baseVal)
-
+            return applyDynamicPercent(pctExpr, to: baseExpr, mode: .of, context: context)
         case .dynamicPercentOn(let pctExpr, let baseExpr):
-            let pctVal = evaluate(pctExpr, context: context)
-            let baseVal = evaluate(baseExpr, context: context)
-            guard let pct = pctVal.numericValue, let base = baseVal.numericValue else { return .undefined }
-            return preserveType(base * (1 + pct / 100.0), from: baseVal)
-
+            return applyDynamicPercent(pctExpr, to: baseExpr, mode: .on, context: context)
         case .dynamicPercentOff(let pctExpr, let baseExpr):
-            let pctVal = evaluate(pctExpr, context: context)
-            let baseVal = evaluate(baseExpr, context: context)
-            guard let pct = pctVal.numericValue, let base = baseVal.numericValue else { return .undefined }
-            return preserveType(base * (1 - pct / 100.0), from: baseVal)
+            return applyDynamicPercent(pctExpr, to: baseExpr, mode: .off, context: context)
         }
     }
 
     // MARK: - Arithmetic
 
     /// Evaluate a binary arithmetic operation on two values.
-    private func evaluateArithmetic(_ left: Value, _ op: Operator, _ right: Value) -> Value {
+    private func evaluateArithmetic(_ leftValue: Value, _ op: Operator, _ rightValue: Value) -> Value {
+        // Normalize percentage magnitudes once, then use ordinary arithmetic in
+        // the original operand order. Keep percentage points only for display.
+        let left = arithmeticOperand(leftValue)
+        let right = arithmeticOperand(rightValue)
+
         // Check division by zero first
         if op == .divide, let r = right.numericValue, r == 0 {
             if let l = left.numericValue {
@@ -220,28 +215,6 @@ public struct Evaluator {
         // number op unit
         case (.number(let l), .unit(let r, let id, let cat)):
             return wrapResult(applyOp(l, op, r), asUnit: id, category: cat)
-
-        // number/currency +/- percentage → percentage of the number
-        // e.g., 45 - 20% = 45 * (1 - 0.20) = 36
-        //        45 + 20% = 45 * (1 + 0.20) = 54
-        //        45 * 20% = 45 * 0.20 = 9
-        //        45 / 20% = 45 / 0.20 = 225
-        case (.number(let l), .percentage(let r)):
-            return .number(applyPercentArithmetic(l, op, r))
-        case (.percentage(let l), .number(let r)):
-            if op == .multiply || op == .divide {
-                return .number(applyPercentArithmetic(r, op, l))
-            }
-            return .percentage(applyOp(l, op, r))
-        case (.currency(let l, let code), .percentage(let r)):
-            return .currency(applyPercentArithmetic(l, op, r), code)
-        case (.percentage(let l), .currency(let r, let code)):
-            if op == .multiply || op == .divide {
-                return .currency(applyPercentArithmetic(r, op, l), code)
-            }
-            return .currency(applyOp(l, op, r), code)
-        case (.unit(let l, let id, let cat), .percentage(let r)):
-            return .unit(applyPercentArithmetic(l, op, r), id, cat)
 
         // date + time unit  or  date - time unit
         case (.date(let d), .unit(let v, let unitId, let cat)) where cat == "time":
@@ -295,6 +268,11 @@ public struct Evaluator {
         }
     }
 
+    private func arithmeticOperand(_ value: Value) -> Value {
+        if case .percentage(let points) = value { return .number(points / 100.0) }
+        return value
+    }
+
     /// Wrap a Double result, converting infinity to .infinity(Bool).
     private func wrapResult(_ result: Double) -> Value {
         if result == .infinity { return .infinity(false) }
@@ -314,29 +292,7 @@ public struct Evaluator {
         return .unit(result, id, category)
     }
 
-    /// Apply a binary operator to two Doubles. Returns the result or infinity for division by zero.
-    /// Apply percentage in arithmetic context:
-    /// base + pct% = base * (1 + pct/100)
-    /// base - pct% = base * (1 - pct/100)
-    /// base * pct% = base * pct/100
-    /// base / pct% = base / (pct/100)
-    private func applyPercentArithmetic(_ base: Double, _ op: Operator, _ pct: Double) -> Double {
-        let fraction = pct / 100.0
-        switch op {
-        case .add:
-            return base * (1 + fraction)
-        case .subtract:
-            return base * (1 - fraction)
-        case .multiply:
-            return base * fraction
-        case .divide:
-            guard fraction != 0 else { return base >= 0 ? Double.infinity : -Double.infinity }
-            return base / fraction
-        default:
-            return applyOp(base, op, pct)
-        }
-    }
-
+    /// Apply a binary operator to two numeric magnitudes.
     private func applyOp(_ l: Double, _ op: Operator, _ r: Double) -> Double {
         switch op {
         case .add:
@@ -414,6 +370,16 @@ public struct Evaluator {
         case of   // X% of Y -> Y * X
         case on   // X% on Y -> Y + Y * X
         case off  // X% off Y -> Y - Y * X
+    }
+
+    private func applyDynamicPercent(_ percentage: Expression, to base: Expression,
+                                     mode: PercentMode, context: Context) -> Value {
+        let value = evaluate(percentage, context: context)
+        guard let magnitude = value.numericValue else { return .undefined }
+        let fraction: Double
+        if case .percentage = value { fraction = magnitude }
+        else { fraction = magnitude / 100.0 }
+        return applyPercent(fraction, to: evaluate(base, context: context), mode: mode)
     }
 
     private func applyPercent(_ fraction: Double, to base: Value, mode: PercentMode) -> Value {
@@ -567,8 +533,13 @@ public struct Evaluator {
             // or stripping currency/unit information from the result.
             var values: [Double] = []
             for argument in args {
-                guard case .number(let value) = argument, value.isFinite else { return .undefined }
-                values.append(value)
+                switch argument {
+                case .number, .percentage:
+                    guard let value = argument.numericValue, value.isFinite else { return .undefined }
+                    values.append(value)
+                default:
+                    return .undefined
+                }
             }
             switch lowerName {
             case "sum": return .number(values.reduce(0, +))
